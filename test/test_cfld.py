@@ -65,8 +65,34 @@ def test_path_mapping_and_trace_entry_points():
             assert shells[n//2] == turn-1
     assert mapper(2, 55, 0, np.zeros(1, dtype=np.int32)) == 1
     setter = lib.SMECFLDSetPathTrace
-    setter.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    setter.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
     setter.restype = ctypes.c_int
     values = np.zeros((1, 1, 6, 109)); shells = np.zeros((1, 109),dtype=np.int32)
-    assert setter(values.ctypes.data, shells.ctypes.data) == 0
-    assert setter(None, None) == 0  # Clear before another native call.
+    assert setter(values.ctypes.data, values.size, shells.ctypes.data, shells.size) == 0
+    assert setter(None, 0, None, 0) == 0  # Clear before another native call.
+
+
+def test_failed_state_call_clears_trace_pointers():
+    """An early error must not leave a caller-owned trace buffer armed."""
+    root = Path(__file__).resolve().parents[1]
+    explicit = os.environ.get('CFLD_LIBRARY')
+    candidates = ([Path(explicit)] if explicit else
+                  list((root/'lib').glob('libsme*')) + list((root/'src/.libs').glob('libsme*')))
+    candidates = [p for p in candidates if p.suffix in ('.so', '.dylib', '.dll')]
+    assert candidates, 'Build SMElib first or set CFLD_LIBRARY'
+    lib = ctypes.CDLL(str(candidates[0].resolve()))
+    setter = lib.SMECFLDSetPathTrace
+    setter.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
+    setter.restype = ctypes.c_int
+    ptr = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS')
+    state = lib.SMEPhysicalCFLD
+    state.argtypes = [ctypes.c_int, ptr, ctypes.c_int, ptr, ctypes.c_int,
+                      ctypes.c_int, ptr, ptr]
+    state.restype = ctypes.c_int
+    guard = np.full(8, 37.0)
+    assert setter(guard.ctypes.data, 1, None, 0) == 0
+    assert state(0, np.array([5000.]), 1, np.array([1.]), 56, 24,
+                 np.zeros((1, 1, 6, 55)), np.zeros((1, 1, 9))) == 1
+    assert state(21, np.linspace(5000, 5001, 21), 1, np.array([1.]), 56, 24,
+                 np.zeros((21, 1, 6, 55)), np.zeros((21, 1, 9))) == 10
+    assert np.all(guard == 37.0)

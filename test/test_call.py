@@ -3,6 +3,7 @@ from os.path import dirname, join
 import pytest
 import numpy as np
 import logging
+import ctypes
 
 # from sme_synth import SME_DLL
 # from cwrapper import get_lib_name
@@ -784,6 +785,62 @@ def test_radiative_transfer(dll, libfile, datadir):
     _, _, _, _, enabled_source = dll.GetLineOpacity(wave)
     assert np.allclose(enabled_source, scattering_source, rtol=2e-14, atol=0)
     dll.SetContinuumScatteringSourceMode(0)
+
+
+def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, libfile, datadir):
+    """Exercise native CFLD after Transf on a spherical model with real heights."""
+    atmo = get_atmo()
+    rhox = np.asarray(atmo["RHOX"], dtype=float)
+    rho = np.asarray(atmo["rho"], dtype=float)
+    assert np.all(np.diff(rhox) > 0) and np.all(rho > 0)
+    # dRHOX/rho is a geometrical thickness in cm; zero height is the bottom.
+    thickness = np.diff(rhox) / ((rho[:-1] + rho[1:]) / 2)
+    height = np.r_[np.cumsum(thickness[::-1])[::-1], 0.0]
+    atmo["geom"] = "SPH"
+    atmo["radius"] = 6.96e10
+    atmo["height"] = height
+    dll.SetLibraryPath(datadir)
+    dll.InputLineList(get_linelist())
+    dll.InputModel(5770, 4.44, 0.7, atmo)
+    dll.InputAbund(lambda *_, **__: get_abund())
+    dll.Ionization(0)
+    dll.InputWaveRange(6436, 6442)
+    dll.Opacity()
+    wave = np.linspace(6436, 6442, 21)
+    _, returned_wave, intensity, continuum = dll.Transf([1.0], wave=wave)
+    np.testing.assert_allclose(returned_wave, wave)
+
+    native = ctypes.CDLL(libfile)
+    ptr = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
+    state = native.SMEPhysicalCFLD
+    state.argtypes = [ctypes.c_int, ptr, ctypes.c_int, ptr, ctypes.c_int,
+                      ctypes.c_int, ptr, ptr]
+    state.restype = ctypes.c_int
+    setter = native.SMECFLDSetPathTrace
+    setter.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
+    setter.restype = ctypes.c_int
+    nrad = len(rhox)
+    result = np.zeros((len(wave), 1, 6, nrad - 1))
+    meta = np.zeros((len(wave), 1, 9))
+    mu = np.array([1.0])
+
+    # Reviewer regression: a failed one-wavelength call must disarm its trace.
+    guard = np.full(8, 37.0)
+    assert setter(guard.ctypes.data, 1, None, 0) == 0
+    assert state(0, wave, 1, mu, nrad, 24, result, meta) == 1
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 0
+    assert np.all(guard == 37.0)
+
+    # A short trace buffer must be rejected before any trace write.
+    assert setter(guard.ctypes.data, 1, None, 0) == 0
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 1
+    assert np.all(guard == 37.0)
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 0
+
+    depression = result[:, 0, [0, 4, 5], :].sum(axis=(1, 2)) + meta[:, 0, 4]
+    np.testing.assert_allclose(depression, meta[:, 0, 0] - meta[:, 0, 1], rtol=1e-6)
+    np.testing.assert_allclose(meta[:, 0, 0], np.asarray(continuum)[0], rtol=1e-4)
+    np.testing.assert_allclose(meta[:, 0, 1], np.asarray(intensity)[0], rtol=1e-4)
 
 
 def test_fixed_grid_computes_physical_line_ranges(dll, datadir):

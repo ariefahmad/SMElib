@@ -10394,23 +10394,37 @@ extern "C" int SME_DLL SMECFLDPathShellMap(int n,int nrad,int grazing,int*shells
 // Optional one-call path trace; caller owns a [NWL,NMU,6,2*nrad-1] buffer.
 static thread_local double *cfld_path_values=NULL;
 static thread_local int *cfld_path_shells=NULL;
-extern "C" int SME_DLL SMECFLDSetPathTrace(double*values,int*shells) {
-  try { cfld_path_values=values;cfld_path_shells=shells;return 0; }
+static thread_local size_t cfld_path_value_count=0;
+static thread_local size_t cfld_path_shell_count=0;
+extern "C" int SME_DLL SMECFLDSetPathTrace(double*values,size_t value_count,int*shells,size_t shell_count) {
+  try {
+    cfld_path_values=NULL;cfld_path_shells=NULL;
+    cfld_path_value_count=0;cfld_path_shell_count=0;
+    if((values==NULL)!=(value_count==0)||(shells==NULL)!=(shell_count==0))return 1;
+    cfld_path_values=values;cfld_path_shells=shells;
+    cfld_path_value_count=value_count;cfld_path_shell_count=shell_count;
+    return 0;
+  }
   catch (...) { return SME_CFLD_EXCEPTION; }
 }
 extern "C" int SME_DLL SMEPhysicalCFLD(int NWL,double*WL,int NMU,double*MU,int nrad,int ng,double*out,double*meta) {
  try {
+  double *trace_values=cfld_path_values;int *trace_shells=cfld_path_shells;
+  const size_t value_count=cfld_path_value_count,shell_count=cfld_path_shell_count;
+  cfld_path_values=NULL;cfld_path_shells=NULL;
+  cfld_path_value_count=0;cfld_path_shell_count=0;
   if(NWL<1||nrad<3||ng<4||ng>128||!WL||!MU||!out||!meta)return 1;
   for(int k=0;k<NWL;k++)if(!std::isfinite(WL[k])||WL[k]<=0||(k&&WL[k]<=WL[k-1]))return 2;
   if(!flagMODEL||!flagIONIZ||!flagCONTIN||!lineOPACITIES||NRHOX!=nrad||NMU<1||NMU>MUSIZE)return 10;
   for(int j=0;j<NMU;j++)if(!std::isfinite(MU[j])||MU[j]<=0||MU[j]>1)return 11;
   if(MOTYPE!=3)return SME_CFLD_UNSUPPORTED_GEOMETRY;
+  const size_t trace_stride=size_t(2)*size_t(nrad)-1;
+  const size_t required_shells=size_t(NMU)*trace_stride;
+  const size_t required_values=size_t(NWL)*size_t(NMU)*6*trace_stride;
+  if((trace_values&&value_count<required_values)||(trace_shells&&shell_count<required_shells))return 1;
   double rhox_sph[MUSIZE][2*MOSIZE];int NRHOXs[MUSIZE],grazing[MUSIZE];
   cfld_geometry(NMU,MU,rhox_sph,NRHOXs,grazing);
   std::fill(out,out+NWL*NMU*6*(nrad-1),0.);
-  double *trace_values=cfld_path_values;int *trace_shells=cfld_path_shells;
-  cfld_path_values=NULL;cfld_path_shells=NULL;
-  const int trace_stride=2*nrad-1;
   if(trace_values)std::fill(trace_values,trace_values+NWL*NMU*6*trace_stride,0.);
   if(trace_shells)std::fill(trace_shells,trace_shells+NMU*trace_stride,-1);
 

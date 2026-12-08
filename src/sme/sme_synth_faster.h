@@ -1,3 +1,5 @@
+#include <stddef.h>
+
 #ifndef SME_DLL
 #ifdef BUILDING_SME_WIN_DLL
 #define SME_DLL __declspec(dllexport)
@@ -92,6 +94,6 @@ extern "C" int SME_DLL SMECFLDReferencePath(int n, double*m, double*k, double*s,
 extern "C" int SME_DLL SMEPhysicalCFLDPath(int n,double*m,double*kc,double*kf,double*sc,double*sf,double*planck,int tangent,int ng,double*out,double*meta);
 extern "C" int SME_DLL SMECFLDRayGeometry(int nm,double*mu,int nrad,double*out,int*lengths,int*tangent);
 extern "C" int SME_DLL SMECFLDPathShellMap(int n,int nrad,int grazing,int*shells);
-extern "C" int SME_DLL SMECFLDSetPathTrace(double*values,int*shells);
+extern "C" int SME_DLL SMECFLDSetPathTrace(double*values,size_t value_count,int*shells,size_t shell_count);
 extern "C" int SME_DLL SMEPhysicalCFLD(int nw,double*wave,int nm,double*mu,int nrad,int ng,double*out,double*meta);
 // Reference helper writes intensity through out only on status 0; discard on failure.
