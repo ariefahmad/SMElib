@@ -132,6 +132,12 @@ tangent flag. Sampled minima are diagnostics, not proofs of positivity
 throughout each interval. `SMEPhysicalCFLDPath` provides the prescribed-field
 interface; `SMECFLDRayGeometry` exposes path geometry.
 
+The native state function requires line data prepared by `Transf` or
+`ALMAXRange` on the current model and line list. An opacity-only state returns
+status 10 rather than a line-free CFLD. The supported spherical state is
+SPH/RHOX; explicit SPH/TAU returns status 13 pending separate validation of
+the depth-coordinate conversion.
+
 Absolute intensities retain native `FLUX_SCALE` units. Disc flux uses pi times
 **global projected-area weights**, with flux normalised at the inherited outer
 radius. The caller supplies compatible native ray nodes/weights; chunk weights

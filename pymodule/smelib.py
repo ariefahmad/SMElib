@@ -137,8 +137,16 @@ class SME_DLL:
         self.SetH2broad(False)
 
     def SetContinuumScatteringSourceMode(self, mode):
-        """Enable or disable the continuum scattering source."""
+        """Set scattering source mode: 0=Planck, 1=continuum-only J, 2=line-inclusive J."""
         _smelib.SetContinuumScatteringSourceMode(int(mode))
+
+    def GetContinuumScatteringCapabilities(self):
+        """Return continuum-scattering source regimes supported by SMElib."""
+        return _smelib.GetContinuumScatteringCapabilities()
+
+    def ScatteringFeautrierGreyTest(self, epsilon, tau_max, ndepth=128):
+        """Return the surface (J/B, S/B) for the mode-2 grey diagnostic."""
+        return _smelib.ScatteringFeautrierGreyTest(float(epsilon), float(tau_max), int(ndepth))
 
     def SetContinuumOpacityGrid(
         self, mode="exact", base_step=1.0, rtol=1e-3, min_step=1e-3
@@ -169,6 +177,43 @@ class SME_DLL:
         if hasattr(_smelib, "GetHlinopWarnings"):
             return _smelib.GetHlinopWarnings()
         return ""
+
+    def SetHydrogenProfileMode(self, mode):
+        """Hydrogen line profiles: 1 = broadening mechanisms convolved (default), 0 = earlier."""
+        _smelib.SetHydrogenProfileMode(int(mode))
+
+    def GetHydrogenProfileMode(self):
+        """Current hydrogen line profile mode."""
+        return _smelib.GetHydrogenProfileMode()
+
+    def SetHydrogenOccupation(self, mode, neutral_scale=0.0):
+        """Occupation probabilities of H I levels: mode 0 = off (default), 1 = on;
+        neutral_scale scales the Hummer & Mihalas neutral-perturber term (0 = off)."""
+        _smelib.SetHydrogenOccupation(int(mode), float(neutral_scale))
+
+    def GetHydrogenOccupationMode(self):
+        """Current occupation-probability mode."""
+        return _smelib.GetHydrogenOccupationMode()
+
+    def SetHydrogenTB09(self, mode, dlo=2.0, dhi=1.5, path=""):
+        """Balmer H10-H22: blend the Stehle & Hutcheon profiles with Tremblay & Bergeron (2009) from DLO
+        dex below each line's last tabulated Stehle density (weight 0) to DHI dex below it (weight 1).
+        mode 0 = off (default), 1 = on; path: SYNSPEC's data/tremblay.dat, used unchanged (default: the
+        data directory's tremblay.dat; not distributed with SMElib: data/tremblay.dat of the TLUSTY 208 /
+        SYNSPEC 54 package, https://www.as.arizona.edu/~hubeny/tlusty208-package/tl208-s54.tar.gz)."""
+        _smelib.SetHydrogenTB09(int(mode), float(dlo), float(dhi), str(path))
+
+    def GetHydrogenTB09Mode(self):
+        """Current Stehle -> TB09 blending mode (0 or 1)."""
+        return _smelib.GetHydrogenTB09Mode()
+
+    def SetWavelengthMedium(self, medium):
+        """Medium of the wavelengths given to SMElib: "air" (above 2000 A) or "vac"."""
+        _smelib.SetWavelengthMedium(str(medium))
+
+    def GetWavelengthMedium(self):
+        """Wavelength medium: "air", "vac" or "unset" (the earlier behaviour)."""
+        return _smelib.GetWavelengthMedium()
 
     def _log_hlinop_warnings(self):
         message = self.GetHlinopWarnings()
@@ -501,6 +546,12 @@ class SME_DLL:
             Total source function
         csf : array
             Continuum source function
+
+        Notes
+        -----
+        The line data are prepared by ``Transf`` or ``ALMAXRange``. Before that,
+        or after one of their inputs changed, ``lop`` and ``tsf`` are NaN; run
+        one of the two to get them. The continuum outputs do not need this.
         """
         lop, cop, scr, tsf, csf = _smelib.GetLineOpacity(wave)
         return lop, cop, scr, tsf, csf

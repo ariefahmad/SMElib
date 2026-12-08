@@ -1,4 +1,6 @@
 from os.path import dirname, join
+import subprocess
+import sys
 
 import pytest
 import numpy as np
@@ -48,11 +50,70 @@ def test_hlinop_warning_api(dll):
 
 
 def test_continuum_scattering_source_mode_api(dll):
-    for mode in (0, 1):
+    for mode in (0, 1, 2):
         dll.SetContinuumScatteringSourceMode(mode)
-    with pytest.raises(RuntimeError, match="mode must be 0 or 1"):
-        dll.SetContinuumScatteringSourceMode(2)
+    with pytest.raises(RuntimeError, match="mode must be 0, 1, or 2"):
+        dll.SetContinuumScatteringSourceMode(3)
     dll.SetContinuumScatteringSourceMode(0)
+
+
+def test_continuum_scattering_capabilities(dll):
+    assert dll.GetContinuumScatteringCapabilities() == "LTE,NLTE"
+
+
+def test_continuum_scattering_source_mode_1_deprecation_warning(libfile):
+    code = r"""
+import ctypes
+import sys
+
+library = ctypes.CDLL(sys.argv[1])
+setter = library.SetContinuumScatteringSourceMode
+setter.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+setter.restype = ctypes.c_char_p
+
+for raw_mode in sys.argv[2:]:
+    mode = ctypes.c_int(int(raw_mode))
+    arguments = (ctypes.c_void_p * 1)(ctypes.addressof(mode))
+    result = setter(1, arguments)
+    if result:
+        raise RuntimeError(result.decode())
+"""
+
+    mode_1 = subprocess.run(
+        [sys.executable, "-c", code, libfile, "1", "1"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert mode_1.stdout == ""
+    assert mode_1.stderr.count("SMElib warning:") == 1
+    assert "mode 1 is deprecated" in mode_1.stderr
+    assert "Use mode 2" in mode_1.stderr
+    assert "future major release" in mode_1.stderr
+
+    modes_0_and_2 = subprocess.run(
+        [sys.executable, "-c", code, libfile, "0", "2", "0", "2"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert modes_0_and_2.stdout == ""
+    assert modes_0_and_2.stderr == ""
+
+
+def test_line_inclusive_grey_diagnostic(dll):
+    epsilon = 0.01
+    surface_j, surface_source = dll.ScatteringFeautrierGreyTest(
+        epsilon, 100.0, 192
+    )
+    assert np.isfinite(surface_j)
+    assert np.isfinite(surface_source)
+    assert 0.0 < surface_j < 1.0
+    assert 0.0 < surface_source < 1.0
+    expected_source = np.sqrt(epsilon)
+    expected_j = expected_source / (1.0 + expected_source)
+    assert abs(surface_j / expected_j - 1.0) < 5e-4
+    assert abs(surface_source / expected_source - 1.0) < 5e-4
 
 
 def test_continuum_opacity_grid_api(dll):
@@ -807,9 +868,6 @@ def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, l
     dll.InputWaveRange(6436, 6442)
     dll.Opacity()
     wave = np.linspace(6436, 6442, 21)
-    _, returned_wave, intensity, continuum = dll.Transf([1.0], wave=wave)
-    np.testing.assert_allclose(returned_wave, wave)
-
     native = ctypes.CDLL(libfile)
     ptr = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
     state = native.SMEPhysicalCFLD
@@ -823,6 +881,11 @@ def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, l
     result = np.zeros((len(wave), 1, 6, nrad - 1))
     meta = np.zeros((len(wave), 1, 9))
     mu = np.array([1.0])
+
+    # Opacity has not prepared the line flags/ranges/strengths used by CFLD.
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 10
+    _, returned_wave, intensity, continuum = dll.Transf([1.0], wave=wave)
+    np.testing.assert_allclose(returned_wave, wave)
 
     # Reviewer regression: a failed one-wavelength call must disarm its trace.
     guard = np.full(8, 37.0)
@@ -841,6 +904,21 @@ def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, l
     np.testing.assert_allclose(depression, meta[:, 0, 0] - meta[:, 0, 1], rtol=1e-6)
     np.testing.assert_allclose(meta[:, 0, 0], np.asarray(continuum)[0], rtol=1e-4)
     np.testing.assert_allclose(meta[:, 0, 1], np.asarray(intensity)[0], rtol=1e-4)
+
+    # Changing the model invalidates preparation even if the line list remains.
+    dll.InputModel(5770, 4.44, 0.7, atmo)
+    dll.Ionization(0)
+    dll.Opacity()
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 10
+
+    # The extended spherical TAU mode also has MOTYPE=3; reject it explicitly.
+    from pymodule import _smelib
+    _smelib.InputModelEx(
+        5770.0, 4.44, atmo["wlstd"], "SPH", "TAU", atmo["opflag"],
+        np.geomspace(1e-4, 10.0, nrad), atmo["temp"], atmo["xne"],
+        atmo["xna"], atmo["rho"], np.full(nrad, 0.7e5),
+        radius=atmo["radius"], height=atmo["height"])
+    assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 13
 
 
 def test_fixed_grid_computes_physical_line_ranges(dll, datadir):
@@ -899,3 +977,12 @@ if __name__ == "__main__":
     runtime = time.time() - start
     print(f"Time: {runtime}s")
     pass
+
+
+def test_library_version_reports_full_number(dll):
+    import re
+
+    version = dll.SMELibraryVersion()
+    assert re.match(
+        r"SME Library version: \d+\.\d+\.\d+(-\d+-g[0-9a-f]+)?(-dirty)?, ", version
+    ), version
