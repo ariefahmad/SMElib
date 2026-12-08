@@ -914,7 +914,7 @@ def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, l
     # The extended spherical TAU mode also has MOTYPE=3; reject it explicitly.
     from pymodule import _smelib
     _smelib.InputModelEx(
-        5770.0, 4.44, atmo["wlstd"], "SPH", "TAU", atmo["opflag"],
+        5770.0, 4.44, atmo["wlstd"], "SPH", "TAU", atmo["opflag"].astype(np.int16),
         np.geomspace(1e-4, 10.0, nrad), atmo["temp"], atmo["xne"],
         atmo["xna"], atmo["rho"], np.full(nrad, 0.7e5),
         radius=atmo["radius"], height=atmo["height"])
