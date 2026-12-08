@@ -890,7 +890,7 @@ def test_spherical_physical_cfld_matches_transfer_and_clears_failed_trace(dll, l
     # Reviewer regression: a failed one-wavelength call must disarm its trace.
     guard = np.full(8, 37.0)
     assert setter(guard.ctypes.data, 1, None, 0) == 0
-    assert state(0, wave, 1, mu, nrad, 24, result, meta) == 1
+    assert state(1, wave[:1], 1, mu, nrad, 3, result, meta) == 1
     assert state(len(wave), wave, 1, mu, nrad, 24, result, meta) == 0
     assert np.all(guard == 37.0)
 

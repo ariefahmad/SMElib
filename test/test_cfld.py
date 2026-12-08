@@ -91,7 +91,7 @@ def test_failed_state_call_clears_trace_pointers():
     state.restype = ctypes.c_int
     guard = np.full(8, 37.0)
     assert setter(guard.ctypes.data, 1, None, 0) == 0
-    assert state(0, np.array([5000.]), 1, np.array([1.]), 56, 24,
+    assert state(1, np.array([5000.]), 1, np.array([1.]), 56, 3,
                  np.zeros((1, 1, 6, 55)), np.zeros((1, 1, 9))) == 1
     assert state(21, np.linspace(5000, 5001, 21), 1, np.array([1.]), 56, 24,
                  np.zeros((21, 1, 6, 55)), np.zeros((21, 1, 9))) == 10
