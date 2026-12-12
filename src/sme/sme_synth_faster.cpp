@@ -10448,6 +10448,8 @@ struct CFLDTraceScope {
 void TBINTG_sph(int NRHOX, double RHOX[], double opacity[], double source[],
                 double *RESULT, int grazing)
 {
+  // Read the thread-local once: the hot loop below must not touch it.
+  CFLDTrace *const trace = cfld_trace;
   ScopedTimingCounter timing_counter(&timing_stats.tbintg_sph_sec, &timing_stats.tbintg_sph_calls);
 /*
   RT solver
@@ -10472,7 +10474,7 @@ void TBINTG_sph(int NRHOX, double RHOX[], double opacity[], double source[],
   DBNU=2.0*(SRC_B-SRC_C)/((RHOX[NRHOX-1]-RHOX[NRHOX-2])*(OPC_B+OPC_C));
   INTENSITY =(grazing)?0.:0.5*(SRC_B+SRC_C)+DBNU;  // Line intensity at the boundary
 
-  if(cfld_trace) { cfld_trace->boundary=INTENSITY; cfld_trace->cells.resize(NRHOX-1); }
+  if(trace) { trace->boundary=INTENSITY; trace->cells.resize(NRHOX-1); }
   SPRIME_SAVE=0.0;                          // Initialize S'
 
   for(IM=NRHOX-2; IM>0; IM--)  // Work your way from the deepest
@@ -10494,7 +10496,7 @@ void TBINTG_sph(int NRHOX, double RHOX[], double opacity[], double source[],
     SPRIME_A=(DER*DER1>0.0)?DER/(LAMBDA*DER1+(1.0-LAMBDA)*DER)*DER1:0.0;
     CNTR_AB=OPC_B-STEP_AB/2.0*SPRIME_A;
     CNTR_BC=OPC_B+STEP_BC/2.0*SPRIME_A;
-    if(cfld_trace) cfld_trace->cells[IM].kcontrol=CNTR_AB;
+    if(trace) trace->cells[IM].kcontrol=CNTR_AB;
     DELTA =STEP_AB/3.0*(OPC_A+OPC_B+CNTR_AB);
     DELTA1=STEP_BC/3.0*(OPC_B+OPC_C+CNTR_BC);
 /*
@@ -10541,9 +10543,9 @@ void TBINTG_sph(int NRHOX, double RHOX[], double opacity[], double source[],
   Finally, we are ready to compute the intensity in point B
 */
     B=ALPHA*SRC_B+BETA*SRC_A+GAMMA*CNTR_AB;
-    if(cfld_trace) { CFLDCell &c=cfld_trace->cells[IM]; c.dt=DELTA; c.scontrol=CNTR_AB; c.incoming=INTENSITY; }
+    if(trace) { CFLDCell &c=trace->cells[IM]; c.dt=DELTA; c.scontrol=CNTR_AB; c.incoming=INTENSITY; }
     INTENSITY=EPS*INTENSITY+B;
-    if(cfld_trace) cfld_trace->cells[IM].outgoing=INTENSITY;
+    if(trace) trace->cells[IM].outgoing=INTENSITY;
   }
   *RESULT=INTENSITY*FLUX_SCALE;
 }
@@ -11645,7 +11647,7 @@ extern "C" int SME_DLL SMEPhysicalCFLD(int NWL,double*WL,int NMU,double*MU,int n
   if((trace_values&&value_count<required_values)||(trace_shells&&shell_count<required_shells))return 1;
   double rhox_sph[MUSIZE][2*MOSIZE];int NRHOXs[MUSIZE],grazing[MUSIZE];
   cfld_geometry(NMU,MU,rhox_sph,NRHOXs,grazing);
-  std::fill(out,out+NWL*NMU*6*(nrad-1),0.);
+  std::fill(out,out+size_t(NWL)*size_t(NMU)*6*size_t(nrad-1),0.);
   if(trace_values)std::fill(trace_values,trace_values+NWL*NMU*6*trace_stride,0.);
   if(trace_shells)std::fill(trace_shells,trace_shells+NMU*trace_stride,-1);
 
@@ -11653,7 +11655,7 @@ extern "C" int SME_DLL SMEPhysicalCFLD(int NWL,double*WL,int NMU,double*MU,int n
     double kf0[MOSIZE],kc0[MOSIZE],sf0[MOSIZE],sc0[MOSIZE];
     OPMTRX(WL[k],kf0,kc0,sf0,sc0,0,NLINES-1);
     for(int j=0;j<NMU;j++) {
-      int n=NRHOXs[j]; double *dest=out+(k*NMU+j)*6*(nrad-1),*mt=meta+(k*NMU+j)*9;
+      int n=NRHOXs[j]; double *dest=out+(size_t(k)*NMU+j)*6*(nrad-1),*mt=meta+(size_t(k)*NMU+j)*9;
       mt[7]=n;mt[8]=grazing[j];
       if(n<3){for(int z=0;z<7;z++)mt[z]=0;continue;}
       std::vector<double>kf(n),kc(n),sf(n),sc(n),bb(n),local(6*(n-1));
